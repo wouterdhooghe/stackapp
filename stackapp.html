@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lokale Foto's Zoeken</title>
+  <style>
+    body {
+      display: grid;
+      grid-template-rows: 1fr;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      height: 100vh;
+      margin: 0;
+      font-family: Arial, sans-serif;
+    }
+
+    .division {
+      border: 2px solid black;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .division img {
+      max-width: 100%;
+      max-height: 100%;
+    }
+
+    .division .filename {
+      position: absolute;
+      bottom: 5px;
+      left: 5px;
+      right: 5px;
+      background-color: rgba(0, 0, 0, 0.7);
+      color: white;
+      font-size: 14px;
+      text-align: center;
+      padding: 2px;
+      border-radius: 3px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .selected {
+      border: 5px solid red;
+    }
+
+    body.single-division {
+      grid-template-rows: 1fr !important;
+      grid-template-columns: 1fr !important;
+    }
+
+    body.four-divisions {
+      grid-template-rows: 1fr 1fr !important;
+      grid-template-columns: 1fr 1fr !important;
+    }
+  </style>
+</head>
+<body>
+  <input type="file" id="filePicker" webkitdirectory directory multiple style="position: absolute; top: 10px; left: 10px; z-index: 10;">
+  <div style="position: absolute; top: 10px; right: 10px; z-index: 10;">
+    <label><input type="radio" name="divisionCount" value="1"> 1</label>
+    <label><input type="radio" name="divisionCount" value="2" checked> 2</label>
+    <label><input type="radio" name="divisionCount" value="4"> 4</label>
+  </div>
+
+  <div id="input1" class="division selected" data-stack="" data-current-file="">
+    <div class="filename"></div>
+  </div>
+  <div id="input2" class="division" data-stack="" data-current-file="">
+    <div class="filename"></div>
+  </div>
+  <div id="processing" class="division" data-stack="" data-current-file="" style="display: none;">
+    <div class="filename"></div>
+  </div>
+  <div id="output" class="division" data-stack="" data-current-file="" style="display: none;">
+    <div class="filename"></div>
+  </div>
+
+  <script>
+    const divisions = ["input1", "input2", "processing", "output"];
+    let currentDivision = "input1";
+    const files = [];
+    let visibleDivisions = ["input1", "input2"];
+    const validImageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff', '.svg'];
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const currentIndex = visibleDivisions.indexOf(currentDivision);
+        const nextIndex = (currentIndex + 1) % visibleDivisions.length;
+        currentDivision = visibleDivisions[nextIndex];
+        updateSelection();
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        navigateAllPhotos(e.key === "ArrowRight" ? 1 : -1);
+      } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        navigateMatches(e.key === "ArrowDown" ? 1 : -1);
+      }
+    });
+
+    function isImageFile(filename) {
+      return validImageExtensions.some(ext => 
+        filename.toLowerCase().endsWith(ext)
+      );
+    }
+
+    function navigateAllPhotos(direction) {
+      const imageFiles = files.filter(file => isImageFile(file.name));
+      if (imageFiles.length === 0) return;
+
+      const currentEl = document.getElementById(currentDivision);
+      const currentFileName = currentEl.dataset.currentFile;
+      let currentIndex = imageFiles.findIndex(file => file.name === currentFileName);
+      
+      if (currentIndex === -1) {
+        currentIndex = direction > 0 ? -1 : imageFiles.length;
+      }
+      
+      const nextIndex = direction > 0 
+        ? (currentIndex + 1 >= imageFiles.length ? 0 : currentIndex + 1)
+        : (currentIndex - 1 < 0 ? imageFiles.length - 1 : currentIndex - 1);
+      
+      const nextFile = imageFiles[nextIndex];
+      const stackLength = currentEl.dataset.stack.length;
+      currentEl.dataset.stack = nextFile.name.slice(0, stackLength || 1);
+      displayFile(currentEl, nextFile);
+    }
+
+    function navigateMatches(direction) {
+      const currentEl = document.getElementById(currentDivision);
+      const currentStack = currentEl.dataset.stack;
+      if (!currentStack) return;
+
+      const matchingFiles = files.filter(file => 
+        file.name.toLowerCase().startsWith(currentStack.toLowerCase()) && isImageFile(file.name)
+      );
+      
+      if (matchingFiles.length > 0) {
+        const currentFileName = currentEl.dataset.currentFile;
+        let currentIndex = matchingFiles.findIndex(file => file.name === currentFileName);
+        
+        if (currentIndex === -1) {
+          currentIndex = direction > 0 ? -1 : matchingFiles.length;
+        }
+
+        const nextIndex = direction > 0 
+          ? (currentIndex + 1 >= matchingFiles.length ? 0 : currentIndex + 1)
+          : (currentIndex - 1 < 0 ? matchingFiles.length - 1 : currentIndex - 1);
+
+        displayFile(currentEl, matchingFiles[nextIndex]);
+      }
+    }
+
+    function displayFile(element, file) {
+      if (!file) return;
+
+      const stackPrefix = element.dataset.stack;
+      element.dataset.currentFile = file.name;
+
+      const imgEl = element.querySelector("img") || document.createElement("img");
+      imgEl.src = URL.createObjectURL(file);
+      if (!element.contains(imgEl)) {
+        element.appendChild(imgEl);
+      }
+
+      const filenameEl = element.querySelector(".filename");
+      if (stackPrefix) {
+        const stackPart = `<b>${stackPrefix}</b>`;
+        const restPart = file.name.slice(stackPrefix.length);
+        filenameEl.innerHTML = stackPart + restPart;
+      } else {
+        filenameEl.textContent = file.name;
+      }
+    }
+
+    function updateSelection() {
+      divisions.forEach((id) => {
+        const el = document.getElementById(id);
+        if (id === currentDivision) el.classList.add("selected");
+        else el.classList.remove("selected");
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      const currentEl = document.getElementById(currentDivision);
+      const currentStack = currentEl.dataset.stack;
+      if (e.key.length === 1) {
+        currentEl.dataset.stack = currentStack + e.key;
+        updateDisplays();
+      } else if (e.key === "Backspace") {
+        currentEl.dataset.stack = ""; // Reset naar lege string
+        updateDisplays();
+      }
+    });
+
+    document.getElementById("filePicker").addEventListener("change", (event) => {
+      // Eerst groeperen we files per map
+      const filesByDirectory = {};
+      for (const file of event.target.files) {
+        const dir = file.webkitRelativePath.split('/').slice(0, -1).join('/');
+        if (!filesByDirectory[dir]) {
+          filesByDirectory[dir] = [];
+        }
+        filesByDirectory[dir].push(file);
+      }
+
+      // Natuurlijke sortering functie
+const naturalSort = (a, b) => {
+  const splitRegex = /(-?\d+)|([^-\d]+)/g;
+  
+  const processNumber = (num) => {
+    if (num < 0) {
+      // Voor negatieve getallen: gebruik 'm' prefix (komt voor 'p')
+      // Inverteer het getal voor correcte volgorde
+      return 'm' + (1e10 - Math.abs(num)).toString().padStart(10, '0');
+    } else {
+      return 'p' + num.toString().padStart(10, '0');
+    }
+  };
+  
+  const aParts = a.name.match(splitRegex).map(part => {
+    const num = parseInt(part);
+    return !isNaN(num) ? processNumber(num) : part;
+  });
+  
+  const bParts = b.name.match(splitRegex).map(part => {
+    const num = parseInt(part);
+    return !isNaN(num) ? processNumber(num) : part;
+  });
+  
+  return aParts.join('').localeCompare(bParts.join(''));
+};
+
+      // Sorteer files binnen elke map
+      files.length = 0;
+      for (const dir in filesByDirectory) {
+        filesByDirectory[dir].sort(naturalSort);
+        files.push(...filesByDirectory[dir]);
+      }
+
+      updateDisplays();
+    });
+
+    document.querySelectorAll("input[name='divisionCount']").forEach((radio) => {
+      radio.addEventListener("change", (event) => {
+        const count = parseInt(event.target.value, 10);
+        if (count === 1) {
+          document.body.classList.add('single-division');
+          document.body.classList.remove('four-divisions');
+        } else if (count === 4) {
+          document.body.classList.remove('single-division');
+          document.body.classList.add('four-divisions');
+        } else {
+          document.body.classList.remove('single-division', 'four-divisions');
+        }
+        
+        visibleDivisions = divisions.slice(0, count);
+        divisions.forEach((id, index) => {
+          document.getElementById(id).style.display = index < count ? "flex" : "none";
+        });
+        
+        if (!visibleDivisions.includes(currentDivision)) {
+          currentDivision = visibleDivisions[0];
+          updateSelection();
+        }
+      });
+    });
+
+    function updateDisplays() {
+      divisions.forEach((id) => {
+        const divisionEl = document.getElementById(id);
+        const stackPrefix = divisionEl.dataset.stack;
+        const matchingFiles = files.filter((file) =>
+          file.name.toLowerCase().startsWith(stackPrefix.toLowerCase()) && isImageFile(file.name)
+        );
+
+        const imgEl = divisionEl.querySelector("img");
+        const filenameEl = divisionEl.querySelector(".filename");
+
+        if (matchingFiles.length > 0) {
+          const file = matchingFiles[0];
+          displayFile(divisionEl, file);
+        } else {
+          if (imgEl) imgEl.remove();
+          filenameEl.textContent = stackPrefix ? `Geen match voor: ${stackPrefix}` : "";
+          divisionEl.dataset.currentFile = "";
+        }
+      });
+    }
+  </script>
+</body>
+</html>
